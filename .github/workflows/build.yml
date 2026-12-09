@@ -23,22 +23,27 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Get the AI voice library (sherpa-onnx)
+        run: |
+          mkdir -p app/libs
+          curl -sfL -o app/libs/sherpa-onnx.aar https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar
+
       - name: Build
         env:
           BUILD_NUMBER: ${{ github.run_number }}
         run: gradle assembleRelease --stacktrace
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/release/app-release.apk BibleReader-v1.0.${{ github.run_number }}.apk
+        run: cp app/build/outputs/apk/release/app-release.apk BibleReader-v1.1.${{ github.run_number }}.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: BibleReader-apk
-          path: BibleReader-v1.0.${{ github.run_number }}.apk
+          path: BibleReader-v1.1.${{ github.run_number }}.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Bible Reader v1.0.${{ github.run_number }}
-          files: BibleReader-v1.0.${{ github.run_number }}.apk
+          name: Bible Reader v1.1.${{ github.run_number }}
+          files: BibleReader-v1.1.${{ github.run_number }}.apk

@@ -256,7 +256,7 @@ fun PlayerControls(vm: AppViewModel) {
         Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
             Text("Reading in ${vm.current?.abbr ?: ""}", fontFamily = Garamond, fontSize = 15.sp, color = pal.text, maxLines = 1)
             Text(
-                if (voice != null) "${voice.gender} · ${voice.accent}" else "No voice",
+                if (vm.preparing && vm.playing) "Preparing AI voice…" else if (voice != null) "${voice.name} · ${voice.accent}" else "No AI voice yet",
                 fontFamily = Garamond, fontSize = 13.sp, color = pal.muted, maxLines = 1,
             )
         }

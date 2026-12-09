@@ -17,8 +17,13 @@ import com.egreen.biblereader.data.SavedItem
 import com.egreen.biblereader.data.Source
 import com.egreen.biblereader.data.Translation
 import com.egreen.biblereader.data.VerseRef
-import com.egreen.biblereader.tts.Speaker
-import com.egreen.biblereader.tts.VoiceInfo
+import com.egreen.biblereader.voice.AiSpeaker
+import com.egreen.biblereader.voice.AiVoice
+import com.egreen.biblereader.voice.PACKS
+import com.egreen.biblereader.voice.PackManager
+import com.egreen.biblereader.voice.VOICES
+import com.egreen.biblereader.voice.VoicePack
+import com.egreen.biblereader.voice.voiceById
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -33,7 +38,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = Prefs(app)
     private val repo = BibleRepository(app)
-    val speaker = Speaker(app) { onTtsReady() }
+    private val packManager = PackManager(app)
+    private val speaker = AiSpeaker(app, packManager)
 
     // ------------------------------------------------------------ settings
     var themeId by mutableStateOf(prefs.str("theme", "manuscript"))
@@ -50,7 +56,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var secondScreenAuto by mutableStateOf(prefs.bool("secondScreenAuto", true))
         private set
-    var voiceName by mutableStateOf(prefs.str("voice", ""))
+    var voiceName by mutableStateOf(prefs.str("aiVoice", "kokoro_3"))
         private set
     var rate by mutableStateOf(prefs.float("rate", 1f))
         private set
@@ -74,9 +80,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateSecondScreenAuto(v: Boolean) { secondScreenAuto = v; prefs.putBool("secondScreenAuto", v) }
     fun updateFollowAlong(v: Boolean) { followAlong = v; prefs.putBool("followAlong", v) }
     fun updateAutoContinue(v: Boolean) { autoContinue = v; prefs.putBool("autoContinue", v) }
-    fun updateRate(v: Float) { rate = v; prefs.putFloat("rate", v); speaker.rate = v }
+    fun updateRate(v: Float) { rate = v; prefs.putFloat("rate", v); speaker.speed = v }
     fun updatePitch(v: Float) { pitch = v; prefs.putFloat("pitch", v); speaker.pitch = v }
-    fun chooseVoice(name: String) { voiceName = name; prefs.putStr("voice", name); speaker.voiceName = name }
+    fun chooseVoice(name: String) { voiceName = name; prefs.putStr("aiVoice", name); speaker.voiceId = name }
 
     fun saveKeys(api: String, esv: String) {
         apiBibleKey = api.trim(); esvKey = esv.trim()
@@ -145,8 +151,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var readingVerse by mutableStateOf<Int?>(null)
         private set
-    var voices by mutableStateOf<List<VoiceInfo>>(emptyList())
+    /** Install state of each voice pack: null = not installed, 0..1 = downloading, -1 = unpacking, 2 = installed. */
+    val packState = mutableStateMapOf<String, Float>()
+    val packError = mutableStateMapOf<String, String>()
+    var preparing by mutableStateOf(false)
         private set
+    var audioMessage by mutableStateOf<String?>(null)
     var sleepMinutes by mutableStateOf(0)
         private set
     private var sleepJob: Job? = null
@@ -167,11 +177,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         repo.apiBibleKey = apiBibleKey
         repo.esvKey = esvKey
-        speaker.voiceName = voiceName
-        speaker.rate = rate
+        speaker.voiceId = voiceName
+        speaker.speed = rate
         speaker.pitch = pitch
-        speaker.onUtteranceStart = { id -> onUtteranceStart(id) }
-        speaker.onUtteranceDone = { id -> onUtteranceDone(id) }
+        speaker.onStart = { id -> onUtteranceStart(id) }
+        speaker.onDone = { id -> onUtteranceDone(id) }
+        speaker.onPreparing = { b -> preparing = b }
+        speaker.onError = { msg -> playing = false; audioMessage = msg }
+        PACKS.forEach { if (packManager.isInstalled(it)) packState[it.id] = 2f }
         loadVersions()
     }
 
@@ -474,29 +487,58 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ============================================================= audio
 
-    private fun onTtsReady() {
-        voices = speaker.voices
-        if (voices.none { it.name == voiceName }) {
-            val pick = voices.firstOrNull { it.accent == "American" && it.gender == "Female" && !it.online }
-                ?: voices.firstOrNull { !it.online } ?: voices.firstOrNull()
-            if (pick != null) chooseVoice(pick.name)
+    /** AI voices from the packs that are downloaded. */
+    val voices: List<AiVoice> get() = VOICES.filter { packState[it.packId] == 2f }
+    val hasAnyVoice: Boolean get() = voices.isNotEmpty()
+    val currentVoice: AiVoice? get() = voices.firstOrNull { it.id == voiceName } ?: voices.firstOrNull()
+
+    fun installPack(p: VoicePack) {
+        if (packState[p.id] != null && packState[p.id] != 2f) return
+        packError.remove(p.id)
+        packState[p.id] = 0f
+        viewModelScope.launch {
+            try {
+                packManager.install(p) { f -> viewModelScope.launch { if (packState[p.id] != 2f) packState[p.id] = f } }
+                packState[p.id] = 2f
+                if (voiceById(voiceName)?.packId != p.id && voices.none { it.id == voiceName }) {
+                    VOICES.firstOrNull { it.packId == p.id }?.let { chooseVoice(it.id) }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                packState.remove(p.id)
+                packError[p.id] = "Download didn't finish. Check your connection and try again."
+            }
         }
     }
 
-    fun refreshVoices() {
-        speaker.loadVoices()
-        voices = speaker.voices
+    fun deletePack(p: VoicePack) {
+        stopAudio()
+        packManager.delete(p)
+        packState.remove(p.id)
     }
 
-    val currentVoice: VoiceInfo? get() = voices.firstOrNull { it.name == voiceName }
+    private fun ensureVoice(): Boolean {
+        val v = currentVoice
+        if (v == null) {
+            audioMessage = "Download the AI voices first — it's a one-time download."
+            sub = Sub.VOICE
+            return false
+        }
+        if (v.id != voiceName) chooseVoice(v.id)
+        speaker.voiceId = v.id
+        return true
+    }
 
     fun playFrom(verse: Int) {
         val c = chapter ?: return
         val items = c.verses.filter { it.number >= verse }.map { "v:${c.bookId}:${c.chapter}:${it.number}" to it.text }
         if (items.isEmpty()) return
+        if (!ensureVoice()) return
         queueMode = "chapter"
         queueLastId = items.last().first
         playing = true
+        audioMessage = null
         speaker.speakQueue(items)
     }
 
@@ -521,7 +563,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             val text = compareTexts[id] ?: return@mapNotNull null
             "c:$id" to "${spoken(t)}. $text"
         }
-        if (items.isEmpty()) return
+        if (items.isEmpty() || !ensureVoice()) return
         queueMode = "compare"
         queueLastId = items.last().first
         playing = true
@@ -532,7 +574,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun spoken(t: Translation): String = t.name.ifBlank { t.abbr }
 
     fun previewVoice(name: String) {
-        speaker.preview(name, "For God so loved the world, that he gave his only begotten Son.")
+        if (playing) stopAudio()
+        speaker.preview(name, "The Lord is my shepherd; I shall not want. He maketh me to lie down in green pastures.")
     }
 
     private fun onUtteranceStart(id: String) {
@@ -591,6 +634,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun speakText(text: String) {
+        if (!ensureVoice()) return
         queueMode = "single"
         queueLastId = "single"
         playing = true

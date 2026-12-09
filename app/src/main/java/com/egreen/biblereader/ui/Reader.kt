@@ -343,14 +343,16 @@ fun MiniPlayer(vm: AppViewModel) {
         PlayButton(vm.playing, { vm.togglePlay() })
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            val title = if (vm.playing && vm.readingVerse != null) {
+            val title = if (vm.playing && vm.preparing) {
+                "Preparing AI voice…"
+            } else if (vm.playing && vm.readingVerse != null) {
                 "Reading verse ${vm.readingVerse}"
             } else {
                 "Listen to ${vm.bookName(vm.bookId)} ${vm.chapterNum}"
             }
             Text(title, fontFamily = Garamond, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = pal.text, maxLines = 1)
             Text(
-                if (voice != null) "${voice.gender} · ${voice.accent} accent · ${fmtRate(vm.rate)}" else "Choose a voice",
+                if (voice != null) "${voice.name} · ${voice.accent} · ${fmtRate(vm.rate)}" else "Tap Voice to get AI voices",
                 fontFamily = Garamond, fontSize = 14.sp, color = pal.muted, maxLines = 1,
             )
         }

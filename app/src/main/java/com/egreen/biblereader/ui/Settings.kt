@@ -1,7 +1,5 @@
 package com.egreen.biblereader.ui
 
-import android.content.Intent
-import android.speech.tts.TextToSpeech
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
@@ -50,6 +49,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import com.egreen.biblereader.voice.PACKS
+import com.egreen.biblereader.voice.VoicePack
 
 @Composable
 fun SettingsScreen(vm: AppViewModel) {
@@ -152,7 +153,7 @@ fun SettingsScreen(vm: AppViewModel) {
         )
 
         SectionLabel("Reading")
-        NavRow("Read aloud voice", vm.currentVoice?.let { "${it.gender} · ${it.accent} accent · ${fmtRate(vm.rate)}" } ?: "Choose a voice") { vm.sub = Sub.VOICE }
+        NavRow("AI read-aloud voice", vm.currentVoice?.let { "${it.name} · ${it.gender} · ${it.accent} · ${fmtRate(vm.rate)}" } ?: "Download AI voices") { vm.sub = Sub.VOICE }
         NavRow("Bible versions", "Reading ${vm.current?.abbr ?: "…"} · comparing ${vm.compareIds.size} · ${vm.translations.size} available") { vm.sub = Sub.VERSIONS }
 
         SectionLabel("Second screen")
@@ -169,7 +170,7 @@ fun SettingsScreen(vm: AppViewModel) {
 
         SectionLabel("About")
         Text(
-            "Bible Reader · By E.Green\nFree versions from the Free Use Bible API (bible.helloao.org). Cross-references from OpenBible.info (CC BY 4.0). Original words from the Berean interlinear (public domain). Read-aloud uses your phone's built-in voices.",
+            "Bible Reader · By E.Green\nFree versions from the Free Use Bible API (bible.helloao.org). Cross-references from OpenBible.info (CC BY 4.0). Original words from the Berean interlinear (public domain). Read-aloud uses Kokoro and Piper AI voices on your device.",
             fontFamily = Garamond, fontSize = 15.sp, color = pal.muted,
         )
         Spacer(Modifier.height(20.dp))
@@ -209,30 +210,49 @@ private fun KeysEditor(vm: AppViewModel) {
 @Composable
 fun VoiceScreen(vm: AppViewModel) {
     val pal = LocalPal.current
-    val context = LocalContext.current
     var filter by remember { mutableStateOf("All") }
     val shown = vm.voices.filter { filter == "All" || it.gender == filter }
     val grouped = shown.groupBy { it.accent }
     Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
-        ScreenHeader("Read Aloud") { vm.sub = Sub.NONE }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-            listOf("All", "Female", "Male").forEach { f -> Pill(f, { filter = f }, selected = filter == f) }
-        }
+        ScreenHeader("AI Voices") { vm.sub = Sub.NONE }
         LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (vm.voices.isEmpty()) {
-                item {
+            vm.audioMessage?.let { msg ->
+                item(key = "msg") {
                     Text(
-                        "No English voices found yet. Tap “Get more voices” below to download some from your phone's speech settings.",
-                        fontFamily = Garamond, fontSize = 17.sp, color = pal.text,
+                        msg,
+                        fontFamily = Garamond, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, color = pal.accent,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(pal.hl)
+                            .padding(12.dp),
                     )
+                }
+            }
+            item(key = "packs_h") {
+                Column {
+                    SectionLabel("Voice packs")
+                    Text(
+                        "Natural AI voices that run on your phone — free, unlimited and offline once downloaded. Use Wi-Fi for the download.",
+                        fontFamily = Garamond, fontSize = 15.sp, color = pal.muted,
+                    )
+                }
+            }
+            items(PACKS, key = { "p_" + it.id }) { p -> PackRow(vm, p) }
+
+            if (vm.voices.isNotEmpty()) {
+                item(key = "filter") {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
+                        listOf("All", "Female", "Male").forEach { f -> Pill(f, { filter = f }, selected = filter == f) }
+                    }
                 }
             }
             grouped.forEach { (accent, list) ->
                 item(key = "h_$accent") {
                     SectionLabel("$accent accent", Modifier.padding(top = 8.dp))
                 }
-                items(list, key = { it.name }) { v ->
-                    val on = v.name == vm.voiceName
+                items(list, key = { it.id }) { v ->
+                    val on = v.id == vm.currentVoice?.id
                     Row(
                         Modifier
                             .fillMaxWidth()
@@ -240,7 +260,7 @@ fun VoiceScreen(vm: AppViewModel) {
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (on) pal.surface else pal.bg)
                             .border(1.dp, if (on) pal.accent else pal.line, RoundedCornerShape(12.dp))
-                            .clickable(role = Role.RadioButton) { vm.chooseVoice(v.name) }
+                            .clickable(role = Role.RadioButton) { vm.chooseVoice(v.id) }
                             .padding(start = 12.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -252,23 +272,23 @@ fun VoiceScreen(vm: AppViewModel) {
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(v.label, fontFamily = Garamond, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = pal.text)
-                            Text(v.accent, fontFamily = Garamond, fontSize = 14.sp, color = pal.muted)
+                            Text(v.name, fontFamily = Garamond, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = pal.text)
+                            Text("${v.gender} · ${v.accent}", fontFamily = Garamond, fontSize = 14.sp, color = pal.muted)
                         }
-                        IconButtonSvg(Ic.PLAY, "Hear a sample", { vm.previewVoice(v.name) }, tint = pal.accent, filled = true, size = 16.dp)
+                        IconButtonSvg(Ic.PLAY, "Hear ${v.name}", { vm.previewVoice(v.id) }, tint = pal.accent, filled = true, size = 16.dp)
                     }
                 }
             }
-            item {
+            item(key = "controls") {
                 Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Speed · ${fmtRate(vm.rate)}", fontFamily = Garamond, fontSize = 17.sp, color = pal.text)
                     Slider(
-                        value = vm.rate, onValueChange = { vm.updateRate((it * 20).toInt() / 20f) }, valueRange = 0.5f..2f,
+                        value = vm.rate, onValueChange = { vm.updateRate((it * 20).toInt() / 20f) }, valueRange = 0.5f..1.75f,
                         colors = SliderDefaults.colors(thumbColor = pal.accent, activeTrackColor = pal.accent, inactiveTrackColor = pal.line),
                     )
                     Text("Pitch · ${"%.2f".format(vm.pitch)}", fontFamily = Garamond, fontSize = 17.sp, color = pal.text)
                     Slider(
-                        value = vm.pitch, onValueChange = { vm.updatePitch((it * 20).toInt() / 20f) }, valueRange = 0.5f..1.5f,
+                        value = vm.pitch, onValueChange = { vm.updatePitch((it * 20).toInt() / 20f) }, valueRange = 0.8f..1.2f,
                         colors = SliderDefaults.colors(thumbColor = pal.accent, activeTrackColor = pal.accent, inactiveTrackColor = pal.line),
                     )
                     ToggleRow("Highlight and follow the verse being read", vm.followAlong, vm::updateFollowAlong)
@@ -277,23 +297,56 @@ fun VoiceScreen(vm: AppViewModel) {
                         Text("Sleep timer", fontFamily = Garamond, fontSize = 18.sp, color = pal.text, modifier = Modifier.weight(1f))
                         Pill(if (vm.sleepMinutes == 0) "Off" else "${vm.sleepMinutes} min", { vm.cycleSleep() }, selected = vm.sleepMinutes > 0)
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Pill("Get more voices", {
-                            val i = Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            runCatching { context.startActivity(i) }.onFailure {
-                                runCatching { context.startActivity(Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                            }
-                        })
-                        Pill("Refresh list", { vm.refreshVoices() })
-                    }
                     Text(
-                        "Voices come free from your phone's text-to-speech engine. Android doesn't label every voice as male or female, so tap ▶ to hear each one.",
-                        fontFamily = Garamond, fontSize = 14.sp, color = pal.muted,
+                        "Voices: Kokoro and Piper open-source AI voices, generated on this device.",
+                        fontFamily = Garamond, fontSize = 13.sp, color = pal.muted,
                     )
                     Spacer(Modifier.height(16.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PackRow(vm: AppViewModel, p: VoicePack) {
+    val pal = LocalPal.current
+    val state = vm.packState[p.id]
+    val error = vm.packError[p.id]
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(pal.surface)
+            .border(1.dp, if (state == 2f) pal.accent else pal.line, RoundedCornerShape(12.dp))
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(p.title, fontFamily = Cinzel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = pal.text)
+                Text("${p.detail} · ${p.sizeMb} MB", fontFamily = Garamond, fontSize = 15.sp, color = pal.muted)
+            }
+            when {
+                state == null -> Pill("Download", { vm.installPack(p) }, selected = true)
+                state == 2f -> Pill("Remove", { vm.deletePack(p) })
+                else -> {}
+            }
+        }
+        if (state != null && state != 2f) {
+            Spacer(Modifier.height(8.dp))
+            if (state < 0f) {
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = pal.accent, trackColor = pal.line)
+                Text("Unpacking voices… (about a minute)", fontFamily = Garamond, fontSize = 14.sp, color = pal.muted)
+            } else {
+                LinearProgressIndicator(progress = { state }, modifier = Modifier.fillMaxWidth(), color = pal.accent, trackColor = pal.line)
+                Text("Downloading… ${(state * 100).toInt()}%", fontFamily = Garamond, fontSize = 14.sp, color = pal.muted)
+            }
+        }
+        if (state == 2f) {
+            Text("Installed", fontFamily = Garamond, fontSize = 14.sp, color = pal.accent)
+        }
+        if (error != null) {
+            Text(error, fontFamily = Garamond, fontSize = 14.sp, color = pal.accent)
         }
     }
 }
