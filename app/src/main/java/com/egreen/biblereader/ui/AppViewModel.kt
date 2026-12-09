@@ -1,6 +1,8 @@
 package com.egreen.biblereader.ui
 
 import android.app.Application
+import android.media.AudioAttributes
+import android.media.MediaPlayer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -581,9 +583,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun spoken(t: Translation): String = t.name.ifBlank { t.abbr }
 
-    fun previewVoice(name: String) {
+    private var samplePlayer: MediaPlayer? = null
+
+    /** Plays a pre-recorded sample of a voice instantly (falls back to generating one). */
+    fun previewVoice(id: String) {
         if (playing) stopAudio()
-        speaker.preview(name, "The Lord is my shepherd; I shall not want. He maketh me to lie down in green pastures.")
+        speaker.stop()
+        samplePlayer?.release()
+        samplePlayer = null
+        val afd = runCatching { getApplication<Application>().assets.openFd("samples/$id.m4a") }.getOrNull()
+        if (afd == null) {
+            speaker.preview(id, "The Lord is my shepherd; I shall not want.")
+            return
+        }
+        try {
+            val mp = MediaPlayer()
+            mp.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build(),
+            )
+            mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+            afd.close()
+            mp.setOnCompletionListener { done ->
+                done.release()
+                if (samplePlayer === done) samplePlayer = null
+            }
+            mp.prepare()
+            mp.start()
+            samplePlayer = mp
+        } catch (e: Exception) {
+            runCatching { afd.close() }
+            speaker.preview(id, "The Lord is my shepherd; I shall not want.")
+        }
     }
 
     private fun onUtteranceStart(id: String) {
@@ -657,6 +690,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     override fun onCleared() {
+        samplePlayer?.release()
+        samplePlayer = null
         speaker.shutdown()
         super.onCleared()
     }

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.egreen.biblereader.voice.PACKS
+import com.egreen.biblereader.voice.VOICES
 import com.egreen.biblereader.voice.VoicePack
 
 @Composable
@@ -325,6 +326,10 @@ private fun PackRow(vm: AppViewModel, p: VoicePack) {
             Column(Modifier.weight(1f)) {
                 Text(p.title, fontFamily = Cinzel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = pal.text)
                 Text("${p.detail} · ${p.sizeMb} MB", fontFamily = Garamond, fontSize = 15.sp, color = pal.muted)
+            }
+            val sampleId = VOICES.firstOrNull { it.packId == p.id }?.id
+            if (sampleId != null && state != 2f) {
+                IconButtonSvg(Ic.PLAY, "Hear a sample", { vm.previewVoice(sampleId) }, tint = pal.accent, filled = true, size = 16.dp)
             }
             when {
                 state == null -> Pill("Download", { vm.installPack(p) }, selected = true)
