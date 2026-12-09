@@ -82,7 +82,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun updateAutoContinue(v: Boolean) { autoContinue = v; prefs.putBool("autoContinue", v) }
     fun updateRate(v: Float) { rate = v; prefs.putFloat("rate", v); speaker.speed = v }
     fun updatePitch(v: Float) { pitch = v; prefs.putFloat("pitch", v); speaker.pitch = v }
-    fun chooseVoice(name: String) { voiceName = name; prefs.putStr("aiVoice", name); speaker.voiceId = name }
+    fun chooseVoice(name: String) { voiceName = name; prefs.putStr("aiVoice", name); speaker.voiceId = name; speaker.warmUp() }
 
     fun saveKeys(api: String, esv: String) {
         apiBibleKey = api.trim(); esvKey = esv.trim()
@@ -185,6 +185,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         speaker.onPreparing = { b -> preparing = b }
         speaker.onError = { msg -> playing = false; audioMessage = msg }
         PACKS.forEach { if (packManager.isInstalled(it)) packState[it.id] = 2f }
+        currentVoice?.let { v ->
+            speaker.voiceId = v.id
+            speaker.warmUp()
+        }
         loadVersions()
     }
 
@@ -345,7 +349,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun tapVerse(n: Int) {
         selected = if (selected == n) null else n
-        if (selected != null) refreshPanel()
+        if (selected != null) {
+            refreshPanel()
+            if (!playing && hasAnyVoice) speaker.prefetch(verseText(n))
+        }
     }
 
     fun clearSelection() { selected = null; panelOpen = false }
@@ -500,6 +507,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 packManager.install(p) { f -> viewModelScope.launch { if (packState[p.id] != 2f) packState[p.id] = f } }
                 packState[p.id] = 2f
+                speaker.warmUp()
                 if (voiceById(voiceName)?.packId != p.id && voices.none { it.id == voiceName }) {
                     VOICES.firstOrNull { it.packId == p.id }?.let { chooseVoice(it.id) }
                 }

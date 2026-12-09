@@ -316,13 +316,13 @@ private fun BarAction(d: String, label: String, tint: Color = LocalPal.current.t
         Modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 8.dp)
+            .padding(horizontal = 2.dp, vertical = 8.dp)
             .heightIn(min = 44.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         SvgIcon(d, if (filled) pal.accent else tint, size = 22.dp, filled = filled)
         Spacer(Modifier.height(3.dp))
-        Text(label, fontFamily = Cinzel, fontWeight = FontWeight.Bold, fontSize = 10.sp, color = pal.text)
+        Text(label, fontFamily = Cinzel, fontWeight = FontWeight.Bold, fontSize = 9.sp, color = pal.text, maxLines = 1, softWrap = false)
     }
 }
 

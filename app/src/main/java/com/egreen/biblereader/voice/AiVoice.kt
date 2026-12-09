@@ -282,14 +282,20 @@ class AiSpeaker(context: Context, private val packs: PackManager) {
             try {
                 val tts = synchronized(engineLock) { engineFor(v) }
                 val sr = tts.sampleRate()
-                val ch = Channel<Pair<String, FloatArray>>(capacity = 2)
+                // Each verse is split into short phrases so the first words play within a second or two,
+                // and the following phrases are generated while earlier ones are playing.
+                val ch = Channel<Chunk>(capacity = 8)
                 val producer = launch(Dispatchers.Default) {
                     for ((id, text) in items) {
-                        val clean = cleanText(text)
-                        val samples = if (clean.isBlank()) FloatArray(0) else synchronized(engineLock) {
-                            engineFor(v).generate(clean, v.sid, rate).samples
+                        val parts = phrases(cleanText(text))
+                        if (parts.isEmpty()) {
+                            ch.send(Chunk(id, FloatArray(0), true))
+                            continue
                         }
-                        ch.send(id to samples)
+                        parts.forEachIndexed { i, part ->
+                            val samples = generateCached(v, part, rate)
+                            ch.send(Chunk(if (i == 0) id else null, samples, i == parts.lastIndex))
+                        }
                     }
                     ch.close()
                 }
@@ -335,10 +341,13 @@ class AiSpeaker(context: Context, private val packs: PackManager) {
                     }
                 }
                 var lastId = ""
-                for ((id, samples) in ch) {
+                for (chunk in ch) {
                     ensureActive()
-                    synchronized(markers) { markers.addLast(written to id) }
-                    lastId = id
+                    val samples = chunk.samples
+                    chunk.id?.let { id ->
+                        synchronized(markers) { markers.addLast(written to id) }
+                        lastId = id
+                    }
                     var off = 0
                     while (off < samples.size) {
                         ensureActive()
@@ -348,8 +357,10 @@ class AiSpeaker(context: Context, private val packs: PackManager) {
                         off += w
                         written += w
                     }
-                    at.write(gap, 0, gap.size, AudioTrack.WRITE_BLOCKING)
-                    written += gap.size
+                    if (chunk.endOfVerse) {
+                        at.write(gap, 0, gap.size, AudioTrack.WRITE_BLOCKING)
+                        written += gap.size
+                    }
                 }
                 producer.join()
                 // Wait for the buffer to finish playing.
@@ -367,6 +378,38 @@ class AiSpeaker(context: Context, private val packs: PackManager) {
                 if (track === t) track = null
             }
         }
+    }
+
+    private class Chunk(val id: String?, val samples: FloatArray, val endOfVerse: Boolean)
+
+    // Recently generated phrases, so replaying or a prepared verse starts instantly.
+    private val cache = object : LinkedHashMap<String, FloatArray>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>?) = size > 40
+    }
+
+    private fun generateCached(v: AiVoice, text: String, rate: Float): FloatArray {
+        val key = "${v.id}|$rate|$text"
+        synchronized(cache) { cache[key] }?.let { return it }
+        val samples = synchronized(engineLock) { engineFor(v).generate(text, v.sid, rate).samples }
+        synchronized(cache) { cache[key] = samples }
+        return samples
+    }
+
+    /** Loads the voice in the background so the first play doesn't wait for it. */
+    fun warmUp() {
+        val v = voiceById(voiceId) ?: return
+        scope.launch {
+            runCatching { generateCached(v, "Amen.", speed) }
+        }
+    }
+
+    /** Prepares the opening words of a verse while the person decides to press Listen. */
+    fun prefetch(text: String) {
+        val v = voiceById(voiceId) ?: return
+        if (job?.isActive == true) return
+        val first = phrases(cleanText(text)).firstOrNull() ?: return
+        val rate = speed
+        scope.launch { runCatching { generateCached(v, first, rate) } }
     }
 
     fun preview(voice: String, sample: String) = speakQueue(listOf("preview" to sample), voice)
@@ -390,6 +433,34 @@ class AiSpeaker(context: Context, private val packs: PackManager) {
     }
 
     companion object {
+        /** Splits text into short phrases at punctuation; the first phrase is kept extra short. */
+        fun phrases(text: String): List<String> {
+            if (text.isBlank()) return emptyList()
+            val raw = Regex("(?<=[,;:.!?])\\s+").split(text).map { it.trim() }.filter { it.isNotEmpty() }
+            val merged = mutableListOf<String>()
+            for (p in raw) {
+                val last = merged.lastOrNull()
+                if (last != null && (last.wordCount() < 3 || p.wordCount() < 3) && last.wordCount() + p.wordCount() <= 14) {
+                    merged[merged.lastIndex] = "$last $p"
+                } else {
+                    merged += p
+                }
+            }
+            val out = mutableListOf<String>()
+            merged.forEachIndexed { i, p ->
+                val limit = if (i == 0 && out.isEmpty()) 8 else 18
+                var words = p.split(" ")
+                while (words.size > limit + 4) {
+                    out += words.take(limit).joinToString(" ")
+                    words = words.drop(limit)
+                }
+                out += words.joinToString(" ")
+            }
+            return out
+        }
+
+        private fun String.wordCount() = split(" ").count { it.isNotBlank() }
+
         /** Tidies Bible text so the voice reads it naturally. */
         fun cleanText(s: String): String = s
             .replace(Regex("\\b([A-Z])([A-Z]{2,})\\b")) { m -> m.groupValues[1] + m.groupValues[2].lowercase() }
