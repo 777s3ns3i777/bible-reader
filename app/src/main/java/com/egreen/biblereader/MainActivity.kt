@@ -151,7 +151,7 @@ class VersePresentation(
             setViewTreeViewModelStoreOwner(activity)
             setViewTreeSavedStateRegistryOwner(activity)
             setContent {
-                BibleTheme(palette(vm.themeId)) { SecondScreen(vm) }
+                BibleTheme(vm.pal) { SecondScreen(vm) }
             }
         }
         window?.decorView?.let { d ->

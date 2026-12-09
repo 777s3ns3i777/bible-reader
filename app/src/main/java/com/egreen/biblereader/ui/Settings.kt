@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -90,7 +91,8 @@ fun SettingsScreen(vm: AppViewModel) {
         }
 
         SectionLabel("Theme")
-        PALETTES.chunked(2).forEach { row ->
+        val customPreview = customPalette(vm.customBase, vm.customAccent, vm.customGold)
+        (PALETTES + OLED + customPreview).chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { p ->
                     val on = p.id == vm.themeId
@@ -115,6 +117,8 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
         }
+
+        if (vm.themeId == "custom") CustomThemeEditor(vm)
 
         SectionLabel("Cross & symbol")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -352,6 +356,51 @@ private fun PackRow(vm: AppViewModel, p: VoicePack) {
         }
         if (error != null) {
             Text(error, fontFamily = Garamond, fontSize = 14.sp, color = pal.accent)
+        }
+    }
+}
+
+@Composable
+private fun CustomThemeEditor(vm: AppViewModel) {
+    val pal = LocalPal.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(pal.surface)
+            .border(1.dp, pal.line, RoundedCornerShape(14.dp))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Build your theme", fontFamily = Cinzel, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = pal.text)
+        Text("Background", fontFamily = Garamond, fontSize = 16.sp, color = pal.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("oled" to "OLED black", "dark" to "Dark", "light" to "Light").forEach { (id, label) ->
+                Pill(label, { vm.updateCustomBase(id) }, selected = vm.customBase == id)
+            }
+        }
+        Text("Accent colour (titles, buttons)", fontFamily = Garamond, fontSize = 16.sp, color = pal.muted)
+        Swatches(vm.customAccent) { vm.updateCustomAccent(it) }
+        Text("Ornament colour (crosses, borders)", fontFamily = Garamond, fontSize = 16.sp, color = pal.muted)
+        Swatches(vm.customGold) { vm.updateCustomGold(it) }
+    }
+}
+
+@Composable
+private fun Swatches(selected: Int, onPick: (Int) -> Unit) {
+    val pal = LocalPal.current
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ACCENT_CHOICES.forEach { c ->
+            val on = c == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .aspectRatio(1f)
+                    .clip(CircleShape)
+                    .background(androidx.compose.ui.graphics.Color(c))
+                    .border(if (on) 3.dp else 1.dp, if (on) pal.text else pal.line, CircleShape)
+                    .clickable(role = Role.RadioButton) { onPick(c) },
+            )
         }
     }
 }

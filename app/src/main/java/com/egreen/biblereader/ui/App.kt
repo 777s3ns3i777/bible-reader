@@ -34,7 +34,7 @@ import androidx.core.view.WindowCompat
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BibleApp(vm: AppViewModel) {
-    val pal = palette(vm.themeId)
+    val pal = vm.pal
     val view = LocalView.current
     SideEffect {
         val window = (view.context as? Activity)?.window ?: return@SideEffect
@@ -72,6 +72,18 @@ fun BibleApp(vm: AppViewModel) {
                 contentColor = pal.text,
             ) {
                 VersePanel(vm, onSecondScreen = false, modifier = Modifier.fillMaxHeight(0.88f))
+            }
+        }
+
+        if (vm.wordOpen && !vm.useSecondScreen) {
+            val wordSheet = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+            ModalBottomSheet(
+                onDismissRequest = { vm.wordOpen = false; if (vm.playing) vm.stopAudio() },
+                sheetState = wordSheet,
+                containerColor = pal.surface,
+                contentColor = pal.text,
+            ) {
+                WordCard(vm, modifier = Modifier.fillMaxHeight(0.85f).padding(horizontal = 12.dp))
             }
         }
 

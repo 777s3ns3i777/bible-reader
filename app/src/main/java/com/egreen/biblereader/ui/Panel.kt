@@ -23,6 +23,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,7 +58,9 @@ fun VersePanel(vm: AppViewModel, onSecondScreen: Boolean, modifier: Modifier = M
             PanelTab.entries.forEach { t -> Pill(t.label, { vm.panelTab = t }, selected = vm.panelTab == t) }
         }
         val n = vm.selected
-        if (n == null) {
+        if (vm.panelTab == PanelTab.WORD) {
+            Box(Modifier.weight(1f)) { WordCard(vm) }
+        } else if (n == null) {
             Box(Modifier.weight(1f)) {
                 MessageBox(
                     if (onSecondScreen) "Tap any verse on the top screen to see it here in every version."
@@ -74,6 +77,7 @@ fun VersePanel(vm: AppViewModel, onSecondScreen: Boolean, modifier: Modifier = M
                             PanelTab.XREF -> "Related verses · tap to go there"
                             PanelTab.WORDS -> "The words in the original language"
                             PanelTab.NOTE -> "Your private note for this verse"
+                            PanelTab.WORD -> ""
                         },
                         fontFamily = Garamond, fontSize = 14.sp, color = pal.muted,
                     )
@@ -89,6 +93,7 @@ fun VersePanel(vm: AppViewModel, onSecondScreen: Boolean, modifier: Modifier = M
                     PanelTab.XREF -> CrossRefList(vm, n)
                     PanelTab.WORDS -> WordsList(vm, n)
                     PanelTab.NOTE -> NoteEditor(vm, n)
+                    PanelTab.WORD -> WordCard(vm)
                 }
             }
         }
@@ -182,24 +187,8 @@ private fun WordsList(vm: AppViewModel, n: Int) {
         words.isNullOrEmpty() -> MessageBox(vm.studyError ?: "No original-language words for this verse.")
         else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(words) { w ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(pal.bg)
-                        .border(1.dp, pal.line, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(w.gloss ?: "—", fontFamily = Garamond, fontWeight = FontWeight.SemiBold, fontSize = 18.sp, color = pal.text)
-                        Text(
-                            listOfNotNull(w.translit, w.strongs).joinToString(" · "),
-                            fontFamily = Garamond, fontStyle = FontStyle.Italic, fontSize = 14.sp, color = pal.muted,
-                        )
-                    }
-                    Text(w.text, fontSize = 24.sp, color = pal.accent, textAlign = TextAlign.End)
-                }
+                LaunchedEffect(w) { vm.loadLexicon(w) }
+                OriginalRow(vm, w, detailed = false)
             }
             item {
                 Text(

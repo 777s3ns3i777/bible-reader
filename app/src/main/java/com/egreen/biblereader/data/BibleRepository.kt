@@ -245,6 +245,89 @@ class BibleRepository(context: Context) {
         return out
     }
 
+    /**
+     * For the King James Version: which English words in each verse go with which
+     * Strong's numbers (verse -> list of (word, strongs numbers)).
+     */
+    suspend fun kjvWordLinks(bookId: String, ch: Int): Map<Int, List<Pair<String, List<String>>>> {
+        val chapterJson = cached("ch_eng_kjv_${bookId}_$ch.json", Long.MAX_VALUE) { get("$BASE/api/eng_kjv/$bookId/$ch.json") }
+        val wordsJson = cached("kjvwords_${bookId}_$ch.json", Long.MAX_VALUE) { get("$BASE/api/eng_kjv/$bookId/$ch.words.json") }
+        val content = JSONObject(chapterJson).getJSONObject("chapter").getJSONArray("content")
+        val verseItems = mutableMapOf<Int, JSONArray>()
+        for (i in 0 until content.length()) {
+            val item = content.optJSONObject(i) ?: continue
+            if (item.optString("type") == "verse") verseItems[item.optInt("number")] = item.optJSONArray("content") ?: JSONArray()
+        }
+        val verses = JSONObject(wordsJson).optJSONObject("verses") ?: return emptyMap()
+        val out = mutableMapOf<Int, List<Pair<String, List<String>>>>()
+        verses.keys().forEach { key ->
+            val n = key.toIntOrNull() ?: return@forEach
+            val items = verseItems[n] ?: return@forEach
+            val arr = verses.optJSONArray(key) ?: return@forEach
+            val list = mutableListOf<Pair<String, List<String>>>()
+            for (i in 0 until arr.length()) {
+                val w = arr.getJSONObject(i)
+                val st = w.optJSONArray("strongs") ?: continue
+                val ci = w.optInt("contentIndex", -1)
+                val text = when (val c = items.opt(ci)) {
+                    is String -> c
+                    is JSONObject -> c.optString("text")
+                    else -> null
+                } ?: continue
+                val start = w.optInt("start")
+                val end = w.optInt("end")
+                if (start < 0 || end > text.length || start >= end) continue
+                list += text.substring(start, end) to (0 until st.length()).map { st.getString(it) }
+            }
+            out[n] = list
+        }
+        return out
+    }
+
+    suspend fun lexicon(strongs: String): List<LexSense> {
+        val id = normalizeStrongs(strongs) ?: return emptyList()
+        val json = cached("lex_$id.json", Long.MAX_VALUE) { get("$BASE/api/d/stepbible-lexicon/lexicon/$id.json") }
+        val senses = JSONObject(json).getJSONObject("entry").optJSONArray("senses") ?: return emptyList()
+        return (0 until senses.length()).map { i ->
+            val s = senses.getJSONObject(i)
+            LexSense(
+                id = s.optString("id"),
+                language = s.optString("language"),
+                lemma = s.optString("lemma"),
+                transliteration = s.optString("transliteration").takeIf { it.isNotBlank() && it != "null" },
+                gloss = s.optString("gloss").takeIf { it.isNotBlank() && it != "null" },
+                definition = s.optString("definition"),
+            )
+        }
+    }
+
+    /** English dictionary (Wiktionary data via dictionaryapi.dev). Returns null if there's no entry. */
+    suspend fun define(word: String): DictEntry? {
+        val w = word.lowercase()
+        val json = try {
+            cached("dict_$w.json", 90 * DAY) { get("https://api.dictionaryapi.dev/api/v2/entries/en/" + URLEncoder.encode(w, "UTF-8")) }
+        } catch (e: IOException) {
+            if (e.message?.contains("404") == true) return null else throw e
+        }
+        val arr = runCatching { JSONArray(json) }.getOrNull() ?: return null
+        var phonetic: String? = null
+        val defs = mutableListOf<Definition>()
+        for (i in 0 until arr.length()) {
+            val e = arr.getJSONObject(i)
+            if (phonetic == null) phonetic = e.optString("phonetic").takeIf { it.isNotBlank() }
+            val meanings = e.optJSONArray("meanings") ?: continue
+            for (m in 0 until meanings.length()) {
+                val mo = meanings.getJSONObject(m)
+                val pos = mo.optString("partOfSpeech")
+                val ds = mo.optJSONArray("definitions") ?: continue
+                for (d in 0 until minOf(ds.length(), 3)) {
+                    defs += Definition(pos, ds.getJSONObject(d).optString("definition"))
+                }
+            }
+        }
+        return DictEntry(phonetic, defs.take(6))
+    }
+
     suspend fun originalWords(bookId: String, ch: Int): Map<Int, List<OriginalWord>> {
         val json = cached("words_${bookId}_$ch.json", Long.MAX_VALUE) {
             get("$BASE/api/d/bsb-interlinear/$bookId/$ch.json")
@@ -271,6 +354,12 @@ class BibleRepository(context: Context) {
     }
 
     companion object {
+        /** "H157" or "H1961a" -> "H0157" / "H1961". */
+        fun normalizeStrongs(s: String): String? {
+            val m = Regex("^([HG])0*(\\d+)").find(s.trim().uppercase()) ?: return null
+            return m.groupValues[1] + m.groupValues[2].padStart(4, '0')
+        }
+
         const val BASE = "https://bible.helloao.org"
         const val DAY = 24L * 60 * 60 * 1000
     }

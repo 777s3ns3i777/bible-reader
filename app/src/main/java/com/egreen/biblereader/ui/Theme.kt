@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.font.Font
@@ -79,7 +80,39 @@ val PALETTES = listOf(
     ),
 )
 
-fun palette(id: String): Pal = PALETTES.firstOrNull { it.id == id } ?: PALETTES[0]
+val OLED = Pal(
+    "oled", "OLED Black",
+    bg = Color(0xFF000000), surface = Color(0xFF0B0B0B), text = Color(0xFFE9E3D7), muted = Color(0xFF9C9385),
+    accent = Color(0xFFD4A64A), gold = Color(0xFFD4A64A), line = Color(0xFF2A2620), hl = Color(0xFF1C170E),
+    onAccent = Color(0xFF000000), dark = true,
+    marks = listOf(Color(0x55D4A64A), Color(0x5568A060), Color(0x55607FB8), Color(0x55B8606E)),
+)
+
+/** Accent and ornament colours offered in the custom theme builder. */
+val ACCENT_CHOICES = listOf(
+    0xFFD4A64A, 0xFF8C1C13, 0xFFB8323F, 0xFF3C6FB4, 0xFF6A4C9C, 0xFF2F7D5B, 0xFFB5C27A, 0xFFC0703A, 0xFFE9E3D7,
+).map { it.toInt() }
+
+fun customPalette(base: String, accent: Int, gold: Int): Pal {
+    val a = Color(accent)
+    val g = Color(gold)
+    fun onColor(c: Color) = if (c.luminance() > 0.45f) Color(0xFF111111) else Color(0xFFF6EBD3)
+    return when (base) {
+        "light" -> Pal(
+            "custom", "Custom", bg = Color(0xFFF4EEE2), surface = Color(0xFFE9E0CE), text = Color(0xFF22190F),
+            muted = Color(0xFF6B5D4B), accent = a, gold = g, line = Color(0xFFCDBB98), hl = a.copy(alpha = 0.16f),
+            onAccent = onColor(a), dark = false, marks = PALETTES[0].marks,
+        )
+        "dark" -> Pal(
+            "custom", "Custom", bg = Color(0xFF15161A), surface = Color(0xFF202228), text = Color(0xFFE8E6E1),
+            muted = Color(0xFFA4A09A), accent = a, gold = g, line = Color(0xFF34363D), hl = a.copy(alpha = 0.18f),
+            onAccent = onColor(a), dark = true, marks = OLED.marks,
+        )
+        else -> OLED.copy(id = "custom", name = "Custom", accent = a, gold = g, hl = a.copy(alpha = 0.16f), onAccent = onColor(a))
+    }
+}
+
+fun palette(id: String): Pal = if (id == "oled") OLED else PALETTES.firstOrNull { it.id == id } ?: PALETTES[0]
 
 val LocalPal = staticCompositionLocalOf { PALETTES[0] }
 

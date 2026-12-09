@@ -5,6 +5,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -165,6 +169,8 @@ private fun VerseList(vm: AppViewModel) {
                     Pill("Next ›", { vm.nextChapter() }, selected = true)
                 }
                 Spacer(Modifier.height(10.dp))
+                Text("Tip: press and hold any word to see what it means.", fontFamily = Garamond, fontStyle = androidx.compose.ui.text.font.FontStyle.Italic, fontSize = 14.sp, color = pal.muted, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(4.dp))
                 Text(vm.sourceNote, fontFamily = Garamond, fontSize = 13.sp, color = pal.muted, textAlign = TextAlign.Center)
             }
         }
@@ -231,9 +237,26 @@ private fun VerseItem(vm: AppViewModel, v: Verse, first: Boolean, base: Float) {
                 .clickable { vm.tapVerse(v.number) }
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
+            var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+            val haptics = LocalHapticFeedback.current
             Text(
                 text,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .pointerInput(v.number, text) {
+                        detectTapGestures(
+                            onTap = { vm.tapVerse(v.number) },
+                            onLongPress = { pos ->
+                                val l = layout ?: return@detectTapGestures
+                                val word = wordAt(text.text, l.getOffsetForPosition(pos))
+                                if (word != null) {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    vm.openWord(word, v.number)
+                                }
+                            },
+                        )
+                    },
+                onTextLayout = { layout = it },
                 fontFamily = Garamond,
                 fontSize = base.sp,
                 lineHeight = (base * 1.55f).sp,
@@ -361,3 +384,18 @@ fun MiniPlayer(vm: AppViewModel) {
 }
 
 fun fmtRate(r: Float): String = (if (r % 1f == 0f) "%.1f" else "%.2f").format(r).trimEnd('0').trimEnd('.').let { "$it×" }
+
+/** The whole word around a character position, or null if it isn't a word. */
+fun wordAt(s: String, offset: Int): String? {
+    if (s.isEmpty()) return null
+    var i = offset.coerceIn(0, s.length - 1)
+    fun isW(c: Char) = c.isLetter() || c == '\'' || c == '’'
+    if (!isW(s[i]) && i > 0 && isW(s[i - 1])) i -= 1
+    if (!s[i].isLetter() && !isW(s[i])) return null
+    var a = i
+    var b = i
+    while (a > 0 && isW(s[a - 1])) a--
+    while (b < s.length - 1 && isW(s[b + 1])) b++
+    val w = s.substring(a, b + 1).trim('\'', '’')
+    return w.takeIf { it.any { c -> c.isLetter() } }
+}

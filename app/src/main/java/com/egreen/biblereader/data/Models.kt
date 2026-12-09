@@ -57,3 +57,18 @@ data class SavedItem(
     val text: String,
     val extra: String = "",
 )
+
+/** A meaning of an English word from the dictionary. */
+data class Definition(val partOfSpeech: String, val text: String)
+
+data class DictEntry(val phonetic: String?, val definitions: List<Definition>)
+
+/** One sense of a Hebrew, Aramaic or Greek word from the STEPBible lexicon. */
+data class LexSense(
+    val id: String,
+    val language: String,
+    val lemma: String,
+    val transliteration: String?,
+    val gloss: String?,
+    val definition: String,
+)

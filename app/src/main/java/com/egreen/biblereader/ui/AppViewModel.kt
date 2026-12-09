@@ -13,6 +13,9 @@ import com.egreen.biblereader.data.BibleRepository
 import com.egreen.biblereader.data.Book
 import com.egreen.biblereader.data.ChapterText
 import com.egreen.biblereader.data.CrossRef
+import com.egreen.biblereader.data.DictEntry
+import com.egreen.biblereader.data.Glossary
+import com.egreen.biblereader.data.LexSense
 import com.egreen.biblereader.data.OriginalWord
 import com.egreen.biblereader.data.Prefs
 import com.egreen.biblereader.data.SavedItem
@@ -34,7 +37,7 @@ import java.util.Calendar
 
 enum class Tab { READ, DAILY, SAVED, SETTINGS }
 enum class Sub { NONE, VOICE, VERSIONS, BOOKS }
-enum class PanelTab(val label: String) { COMPARE("Compare"), XREF("Cross-refs"), WORDS("Original words"), NOTE("My note") }
+enum class PanelTab(val label: String) { WORD("Word"), COMPARE("Compare"), XREF("Cross-refs"), WORDS("Original words"), NOTE("My note") }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -74,6 +77,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     fun setTheme(v: String) { themeId = v; prefs.putStr("theme", v) }
+
+    // Custom theme ("theme engine")
+    var customBase by mutableStateOf(prefs.str("customBase", "oled"))
+        private set
+    var customAccent by mutableStateOf(prefs.int("customAccent", 0xFFD2A64F.toInt()))
+        private set
+    var customGold by mutableStateOf(prefs.int("customGold", 0xFFB8323F.toInt()))
+        private set
+    fun updateCustomBase(v: String) { customBase = v; prefs.putStr("customBase", v); setTheme("custom") }
+    fun updateCustomAccent(v: Int) { customAccent = v; prefs.putInt("customAccent", v); setTheme("custom") }
+    fun updateCustomGold(v: Int) { customGold = v; prefs.putInt("customGold", v); setTheme("custom") }
+
+    /** The colours in use now, including a custom theme. */
+    val pal: Pal
+        get() = if (themeId == "custom") customPalette(customBase, customAccent, customGold) else palette(themeId)
     fun setCross(v: String) { crossId = v; prefs.putStr("cross", v) }
     fun updateDropCaps(v: Boolean) { dropCaps = v; prefs.putBool("dropCaps", v) }
     fun updatePageBorder(v: Boolean) { pageBorder = v; prefs.putBool("pageBorder", v) }
@@ -426,6 +444,129 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 if (studyKey == sk) studyLoading = false
             }
         }
+    }
+
+    // ======================================================= word lookup
+
+    var wordOpen by mutableStateOf(false)
+    var lookupWord by mutableStateOf<String?>(null)
+        private set
+    var lookupVerse by mutableStateOf(0)
+        private set
+    var lookupDict by mutableStateOf<DictEntry?>(null)
+        private set
+    var lookupDictLoading by mutableStateOf(false)
+        private set
+    var lookupDictFailed by mutableStateOf(false)
+        private set
+    var lookupMatches by mutableStateOf<List<OriginalWord>?>(null)
+        private set
+    var lookupAll by mutableStateOf<List<OriginalWord>>(emptyList())
+        private set
+    val lexicon = mutableStateMapOf<String, List<LexSense>>()
+    private var lookupJob: Job? = null
+
+    val lookupGlossary: String? get() = lookupWord?.let { Glossary.lookup(it) }
+
+    /** Opens the word card for a word pressed in the reader. */
+    fun openWord(raw: String, verse: Int) {
+        val word = raw.trim { !it.isLetter() }.replace("’", "'").removeSuffix("'s")
+        if (word.isBlank()) return
+        val b = book ?: return
+        val num = chapterNum
+        lookupJob?.cancel()
+        lookupWord = word
+        lookupVerse = verse
+        lookupDict = null
+        lookupDictFailed = false
+        lookupDictLoading = true
+        lookupMatches = null
+        lookupAll = emptyList()
+        if (useSecondScreen) panelTab = PanelTab.WORD else wordOpen = true
+        lookupJob = viewModelScope.launch {
+            launch {
+                try {
+                    lookupDict = repo.define(word)
+                } catch (e: Exception) {
+                    lookupDictFailed = true
+                }
+                lookupDictLoading = false
+            }
+            val all = try {
+                repo.originalWords(b.id, num)[verse] ?: emptyList()
+            } catch (e: Exception) {
+                emptyList()
+            }
+            lookupAll = all
+            val key = word.lowercase()
+            // 1) The King James text is linked word-by-word to the original.
+            val strongs = try {
+                repo.kjvWordLinks(b.id, num)[verse].orEmpty()
+                    .filter { it.first.trim { c -> !c.isLetter() }.lowercase() == key }
+                    .flatMap { it.second }
+                    .mapNotNull { BibleRepository.normalizeStrongs(it) }
+                    .toSet()
+            } catch (e: Exception) {
+                emptySet()
+            }
+            var matches = all.filter { w -> w.strongs?.let { BibleRepository.normalizeStrongs(it) }?.let { it in strongs } == true }
+            // 2) Otherwise match the English meaning given in the interlinear.
+            if (matches.isEmpty()) {
+                val stems = stemsOf(key)
+                matches = all.filter { w ->
+                    val g = w.gloss?.lowercase()?.split(Regex("[^a-z']+")).orEmpty()
+                    g.any { gw -> gw in stems || stemsOf(gw).any { it in stems } }
+                }
+            }
+            lookupMatches = matches.distinctBy { it.strongs ?: it.text }
+            for (w in lookupMatches.orEmpty()) loadLexicon(w)
+        }
+    }
+
+    fun loadLexicon(w: OriginalWord) {
+        val st = w.strongs?.let { BibleRepository.normalizeStrongs(it) } ?: return
+        if (lexicon.containsKey(st)) return
+        lexicon[st] = emptyList()
+        viewModelScope.launch {
+            lexicon[st] = try { repo.lexicon(st) } catch (e: Exception) { emptyList() }
+        }
+    }
+
+    fun lexFor(w: OriginalWord): LexSense? =
+        w.strongs?.let { BibleRepository.normalizeStrongs(it) }?.let { lexicon[it] }?.firstOrNull()
+
+    private fun stemsOf(w: String): Set<String> {
+        val out = mutableSetOf(w)
+        for (suf in listOf("eth", "est", "ed", "ing", "es", "s", "th")) {
+            if (w.length > suf.length + 2 && w.endsWith(suf)) out += w.dropLast(suf.length)
+        }
+        return out
+    }
+
+    /** Says an English word with the AI voice. */
+    fun speakWord(text: String) {
+        if (playing) stopAudio()
+        if (!ensureVoice()) return
+        queueMode = "single"
+        queueLastId = "word"
+        speaker.speakQueue(listOf("word" to text))
+    }
+
+    /** Says an original-language word using its transliteration (an approximation). */
+    fun speakOriginal(w: OriginalWord) {
+        val translit = lexFor(w)?.transliteration ?: w.translit ?: return
+        speakWord(sayable(translit))
+    }
+
+    private fun sayable(t: String): String {
+        val plain = java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD)
+            .replace(Regex("\\p{Mn}+"), "")
+        return plain
+            .replace(Regex("[ʼʾʿʽ'’`]"), "")
+            .replace(Regex("[·.]"), "")
+            .replace("ə", "e")
+            .replace(Regex("[^A-Za-z -]"), "")
+            .trim()
     }
 
     fun goTo(ref: VerseRef) {
