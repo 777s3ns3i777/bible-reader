@@ -227,6 +227,11 @@ private fun VerseItem(vm: AppViewModel, v: Verse, first: Boolean, base: Float) {
             } else {
                 withStyle(SpanStyle(textDecoration = deco)) { append(body) }
             }
+            // Highlight the word that was pressed while its card is open.
+            val r = vm.wordRangeFor(v.number)
+            if (r != null && r.last < length) {
+                addStyle(SpanStyle(background = vm.wordHighlight), r.first, r.last + 1)
+            }
         }
         Row(
             Modifier
@@ -248,10 +253,10 @@ private fun VerseItem(vm: AppViewModel, v: Verse, first: Boolean, base: Float) {
                             onTap = { vm.tapVerse(v.number) },
                             onLongPress = { pos ->
                                 val l = layout ?: return@detectTapGestures
-                                val word = wordAt(text.text, l.getOffsetForPosition(pos))
-                                if (word != null) {
+                                val hit = wordRangeAt(text.text, l.getOffsetForPosition(pos))
+                                if (hit != null) {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    vm.openWord(word, v.number)
+                                    vm.openWord(text.text.substring(hit.first, hit.last + 1), v.number, hit)
                                 }
                             },
                         )
@@ -385,17 +390,18 @@ fun MiniPlayer(vm: AppViewModel) {
 
 fun fmtRate(r: Float): String = (if (r % 1f == 0f) "%.1f" else "%.2f").format(r).trimEnd('0').trimEnd('.').let { "$it×" }
 
-/** The whole word around a character position, or null if it isn't a word. */
-fun wordAt(s: String, offset: Int): String? {
+/** The character range of the whole word around a position, or null if it isn't a word. */
+fun wordRangeAt(s: String, offset: Int): IntRange? {
     if (s.isEmpty()) return null
     var i = offset.coerceIn(0, s.length - 1)
     fun isW(c: Char) = c.isLetter() || c == '\'' || c == '’'
     if (!isW(s[i]) && i > 0 && isW(s[i - 1])) i -= 1
-    if (!s[i].isLetter() && !isW(s[i])) return null
+    if (!isW(s[i])) return null
     var a = i
     var b = i
     while (a > 0 && isW(s[a - 1])) a--
     while (b < s.length - 1 && isW(s[b + 1])) b++
-    val w = s.substring(a, b + 1).trim('\'', '’')
-    return w.takeIf { it.any { c -> c.isLetter() } }
+    while (a < b && !s[a].isLetter()) a++
+    while (b > a && !s[b].isLetter()) b--
+    return if (s[a].isLetter()) a..b else null
 }

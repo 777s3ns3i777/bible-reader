@@ -93,6 +93,11 @@ val ACCENT_CHOICES = listOf(
     0xFFD4A64A, 0xFF8C1C13, 0xFFB8323F, 0xFF3C6FB4, 0xFF6A4C9C, 0xFF2F7D5B, 0xFFB5C27A, 0xFFC0703A, 0xFFE9E3D7,
 ).map { it.toInt() }
 
+/** Colours for highlighting a pressed word. */
+val WORD_HIGHLIGHTS = listOf(
+    0xFFFFD54F, 0xFFFFB74D, 0xFFA5D6A7, 0xFF81D4FA, 0xFFF48FB1, 0xFFCE93D8, 0xFFD4A64A, 0xFFE57373,
+).map { it.toInt() }
+
 fun customPalette(base: String, accent: Int, gold: Int): Pal {
     val a = Color(accent)
     val g = Color(gold)

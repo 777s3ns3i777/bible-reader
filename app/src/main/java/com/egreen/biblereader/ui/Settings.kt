@@ -120,6 +120,31 @@ fun SettingsScreen(vm: AppViewModel) {
 
         if (vm.themeId == "custom") CustomThemeEditor(vm)
 
+        SectionLabel("Word highlight colour")
+        Text("Used to mark a word when you press and hold it.", fontFamily = Garamond, fontSize = 15.sp, color = pal.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            WORD_HIGHLIGHTS.forEach { c ->
+                val on = c == vm.wordHighlightColor
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .aspectRatio(1f)
+                        .clip(CircleShape)
+                        .background(androidx.compose.ui.graphics.Color(c))
+                        .border(if (on) 3.dp else 1.dp, if (on) pal.text else pal.line, CircleShape)
+                        .clickable(role = Role.RadioButton) { vm.updateWordHighlightColor(c) },
+                )
+            }
+        }
+        Text(
+            buildAnnotatedString {
+                append("For God so ")
+                withStyle(SpanStyle(background = vm.wordHighlight)) { append("loved") }
+                append(" the world")
+            },
+            fontFamily = Garamond, fontSize = 19.sp, color = pal.text,
+        )
+
         SectionLabel("Cross & symbol")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CROSSES.forEach { (id, label, path) ->
@@ -178,7 +203,15 @@ fun SettingsScreen(vm: AppViewModel) {
             "Bible Reader · By E.Green\nFree versions from the Free Use Bible API (bible.helloao.org). Cross-references from OpenBible.info (CC BY 4.0). Original words from the Berean interlinear (public domain). Read-aloud uses Kokoro and Piper AI voices on your device.",
             fontFamily = Garamond, fontSize = 15.sp, color = pal.muted,
         )
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(10.dp))
+        OrnamentDivider(vm.crossId)
+        Text(
+            "App Made By E.Green",
+            modifier = Modifier.fillMaxWidth(),
+            fontFamily = Cinzel, fontWeight = FontWeight.Bold, fontSize = 16.sp, letterSpacing = 2.sp,
+            color = pal.accent, textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
     }
 }
 

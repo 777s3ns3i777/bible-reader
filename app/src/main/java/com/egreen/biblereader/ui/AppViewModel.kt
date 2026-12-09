@@ -469,7 +469,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val lookupGlossary: String? get() = lookupWord?.let { Glossary.lookup(it) }
 
     /** Opens the word card for a word pressed in the reader. */
-    fun openWord(raw: String, verse: Int) {
+    private var wordRange: IntRange? = null
+    private var wordRangeKey = ""
+
+    /** Where the pressed word sits in a verse's text, while its card is showing. */
+    fun wordRangeFor(verse: Int): IntRange? {
+        val showing = wordOpen || (useSecondScreen && panelTab == PanelTab.WORD)
+        return if (showing && wordRangeKey == "$bookId.$chapterNum.$verse") wordRange else null
+    }
+
+    var wordHighlightColor by mutableStateOf(prefs.int("wordHl", 0xFFFFD54F.toInt()))
+        private set
+    fun updateWordHighlightColor(v: Int) { wordHighlightColor = v; prefs.putInt("wordHl", v) }
+    val wordHighlight: androidx.compose.ui.graphics.Color
+        get() = androidx.compose.ui.graphics.Color(wordHighlightColor).copy(alpha = 0.6f)
+
+    fun openWord(raw: String, verse: Int, range: IntRange? = null) {
+        wordRange = range
+        wordRangeKey = "$bookId.$chapterNum.$verse"
         val word = raw.trim { !it.isLetter() }.replace("’", "'").removeSuffix("'s")
         if (word.isBlank()) return
         val b = book ?: return
